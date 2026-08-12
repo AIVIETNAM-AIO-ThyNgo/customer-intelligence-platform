@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cip/contracts/evaluation.schema.json",
+  "title": "Evaluation Summary",
+  "description": "evaluation.json produced by the pipeline. Encodes churn, recommendation, segmentation and retention/revenue results with explicit estimands, baselines, uncertainty and non-causal warnings (FR-008..016, FR-022, SC-005..008).",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "artifact_schema_version",
+    "is_simulation",
+    "chosen_k",
+    "segmentation",
+    "churn",
+    "recommendation",
+    "retention_definition",
+    "revenue_definition"
+  ],
+  "properties": {
+    "artifact_schema_version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "is_simulation": {
+      "type": "boolean",
+      "description": "If true, none of these results may be used as a headline/business claim (C1)."
+    },
+    "chosen_k": { "type": "integer", "minimum": 1 },
+    "segmentation": {
+      "type": "object",
+      "required": ["selection_rule", "selected_k"],
+      "properties": {
+        "selection_rule": { "type": "string" },
+        "selected_k": { "type": "integer", "minimum": 1 },
+        "stability_ari": { "type": "number", "minimum": -1, "maximum": 1 },
+        "labels_permitted": {
+          "type": "boolean",
+          "description": "True only if stability_ari >= 0.75 (C5)."
+        }
+      }
+    },
+    "churn": {
+      "type": "object",
+      "required": [
+        "estimand", "candidate", "baselines", "locked_policy",
+        "threshold_selected_on", "final_test_used_for_selection", "calibration_method"
+      ],
+      "properties": {
+        "estimand": { "type": "string" },
+        "snapshots": { "type": "object" },
+        "populations": { "type": "object" },
+        "candidate": { "$ref": "#/$defs/binary_metrics" },
+        "baselines": {
+          "type": "object",
+          "required": ["prevalence", "recency_only"],
+          "description": "Must include a business-rule baseline in addition to prevalence and recency_only (FR-009).",
+          "properties": {
+            "prevalence": { "$ref": "#/$defs/binary_metrics" },
+            "recency_only": { "$ref": "#/$defs/binary_metrics" },
+            "business_rule": { "$ref": "#/$defs/binary_metrics" }
+          }
+        },
+        "roc_auc_interval": { "$ref": "#/$defs/interval" },
+        "recency_only_auc_effect": { "$ref": "#/$defs/interval" },
+        "locked_policy": {
+          "type": "object",
+          "required": ["threshold", "true_positive", "false_positive", "true_negative", "false_negative", "warning"],
+          "properties": {
+            "threshold": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+            "true_positive": { "type": "integer", "minimum": 0 },
+            "false_positive": { "type": "integer", "minimum": 0 },
+            "true_negative": { "type": "integer", "minimum": 0 },
+            "false_negative": { "type": "integer", "minimum": 0 },
+            "contacted": { "type": "integer", "minimum": 0 },
+            "contact_fraction": { "type": "number", "minimum": 0, "maximum": 1 },
+            "expected_net_cost": {
+              "type": "number",
+              "description": "Margin-based expected net cost (C4). Supersedes the legacy heuristic_cost."
+            },
+            "heuristic_cost": { "type": "number", "description": "Legacy fp*cost_fp+fn*cost_fn; sensitivity comparator only." },
+            "warning": { "type": "string", "description": "Non-causal prioritisation notice (FR-013)." }
+          }
+        },
+        "threshold_selected_on": { "const": "validation" },
+        "final_test_used_for_selection": { "const": false },
+        "calibration_method": { "type": "string" }
+      }
+    },
+    "recommendation": {
+      "type": "object",
+      "required": ["k", "candidate", "popularity_baseline", "catalogue_coverage", "cold_start_policy"],
+      "properties": {
+        "k": { "type": "integer", "const": 10, "description": "Reporting cutoff K=10 (C3)." },
+        "eligible_users": { "type": "integer", "minimum": 0 },
+        "candidate": { "$ref": "#/$defs/ranking_metrics" },
+        "popularity_baseline": { "$ref": "#/$defs/ranking_metrics" },
+        "random_baseline": { "$ref": "#/$defs/ranking_metrics" },
+        "cooccurrence_baseline": { "$ref": "#/$defs/ranking_metrics" },
+        "effects": { "type": "object" },
+        "catalogue_coverage": { "type": "number", "minimum": 0, "maximum": 1 },
+        "mean_recommended_popularity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "beats_popularity_on_ndcg": { "type": "boolean" },
+        "cold_start_policy": { "type": "string" }
+      }
+    },
+    "retention_definition": { "type": "string" },
+    "revenue_definition": {
+      "type": "string",
+      "description": "MUST NOT claim 'lifetime value' without a future-value model (FR-022)."
+    }
+  },
+  "$defs": {
+    "interval": {
+      "type": "object",
+      "required": ["lower", "upper"],
+      "properties": {
+        "lower": { "type": "number" },
+        "upper": { "type": "number" },
+        "point": { "type": "number" },
+        "unit": { "type": "string", "description": "Resampling unit, e.g. 'customer' (SC-007)." }
+      }
+    },
+    "binary_metrics": {
+      "type": "object",
+      "required": ["roc_auc"],
+      "properties": {
+        "roc_auc": { "type": "number", "minimum": 0, "maximum": 1 },
+        "pr_auc": { "type": "number", "minimum": 0, "maximum": 1 },
+        "brier": { "type": "number", "minimum": 0, "maximum": 1 },
+        "log_loss": { "type": "number", "minimum": 0 }
+      }
+    },
+    "ranking_metrics": {
+      "type": "object",
+      "required": ["recall", "ndcg", "map"],
+      "properties": {
+        "recall": { "type": "number", "minimum": 0, "maximum": 1 },
+        "ndcg": { "type": "number", "minimum": 0, "maximum": 1 },
+        "map": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    }
+  }
+}

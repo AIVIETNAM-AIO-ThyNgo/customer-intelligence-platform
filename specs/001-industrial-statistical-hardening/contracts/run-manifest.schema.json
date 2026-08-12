@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cip/contracts/run-manifest.schema.json",
+  "title": "Run Manifest",
+  "description": "Immutable provenance record emitted per pipeline run (provenance.build_manifest). Satisfies FR-004 and SC-002: every field MUST be present on every run.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifest_schema_version",
+    "artifact_schema_version",
+    "run_id",
+    "run_timestamp_utc",
+    "data_source",
+    "is_simulation",
+    "input_path",
+    "input_sha256",
+    "row_count",
+    "customer_count",
+    "date_min",
+    "date_max",
+    "cleaning_audit",
+    "configuration",
+    "code_version",
+    "python_hash_seed",
+    "artifacts"
+  ],
+  "properties": {
+    "manifest_schema_version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "artifact_schema_version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "run_id": { "type": "string", "minLength": 8 },
+    "run_timestamp_utc": { "type": "string", "format": "date-time" },
+    "data_source": { "type": "string", "enum": ["synthetic", "uci"] },
+    "is_simulation": { "type": "boolean" },
+    "input_path": { "type": ["string", "null"] },
+    "input_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+    "row_count": { "type": "integer", "minimum": 0 },
+    "customer_count": { "type": "integer", "minimum": 0 },
+    "date_min": { "type": "string", "format": "date-time" },
+    "date_max": { "type": "string", "format": "date-time" },
+    "cleaning_audit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input_rows", "output_rows", "missing_customer_rows", "invalid_date_rows",
+        "invalid_price_rows", "zero_quantity_rows", "duplicate_rows",
+        "return_rows", "cancellation_rows"
+      ],
+      "properties": {
+        "input_rows": { "type": "integer", "minimum": 0 },
+        "output_rows": { "type": "integer", "minimum": 0 },
+        "missing_customer_rows": { "type": "integer", "minimum": 0 },
+        "invalid_date_rows": { "type": "integer", "minimum": 0 },
+        "invalid_price_rows": { "type": "integer", "minimum": 0 },
+        "zero_quantity_rows": { "type": "integer", "minimum": 0 },
+        "duplicate_rows": { "type": "integer", "minimum": 0 },
+        "return_rows": { "type": "integer", "minimum": 0 },
+        "cancellation_rows": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "configuration": {
+      "type": "object",
+      "description": "RunConfig serialised verbatim; see data-model.md 'Run Config'.",
+      "required": ["data_source", "seed", "horizon_days", "snapshot_spacing_days", "recommendation_k"],
+      "properties": {
+        "seed": { "type": "integer" },
+        "horizon_days": { "type": "integer", "minimum": 1 },
+        "snapshot_spacing_days": { "type": "integer", "minimum": 1 },
+        "recommendation_k": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "code_version": { "type": "string" },
+    "python_hash_seed": { "type": "string" },
+    "artifacts": {
+      "type": "object",
+      "description": "Inventory: artifact filename -> integrity metadata.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["sha256", "bytes"],
+        "additionalProperties": false,
+        "properties": {
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "bytes": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "data_source": { "const": "uci" } } },
+      "then": {
+        "properties": {
+          "is_simulation": { "const": false },
+          "input_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+        }
+      }
+    }
+  ]
+}

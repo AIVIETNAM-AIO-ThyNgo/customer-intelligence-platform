@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      # Pin the interpreter to 3.11 (also set in .python-version) so the locked
+      # resolution uses scipy 1.17.x; 3.12+ pulls scipy 1.18 which deadlocks on import.
+      - run: uv python install 3.11
+      - run: uv sync --locked --all-extras
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy src app scripts
+      - run: PYTHONPATH=src uv run pytest --cov=cip --cov-report=xml
+      - run: PYTHONPATH=src uv run python scripts/validate_notebooks.py

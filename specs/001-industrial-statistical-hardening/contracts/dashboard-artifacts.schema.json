@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cip/contracts/dashboard-artifacts.schema.json",
+  "title": "Dashboard Artifact Bundle",
+  "description": "Contract for the artifact directory the Streamlit dashboard loads read-only (artifacts.load_bundle). The dashboard MUST NOT fit models at interaction time (FR-023) and MUST fail safely on missing/stale/incompatible artifacts (FR-024, SC edge cases).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["required_files", "compatibility"],
+  "properties": {
+    "required_files": {
+      "type": "array",
+      "description": "Files that MUST exist in the output directory for the dashboard to render.",
+      "uniqueItems": true,
+      "items": { "type": "string" },
+      "default": [
+        "manifest.json",
+        "evaluation.json",
+        "customer_features.parquet",
+        "cohort_retention.parquet",
+        "segment_profile.parquet",
+        "recommendations.parquet",
+        "segment_model.joblib"
+      ]
+    },
+    "compatibility": {
+      "type": "object",
+      "required": ["expected_artifact_schema_version", "checks"],
+      "properties": {
+        "expected_artifact_schema_version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "description": "Loader rejects a bundle whose manifest.artifact_schema_version differs (ArtifactCompatibilityError)."
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "manifest_present",
+              "schema_version_match",
+              "all_manifest_artifacts_present",
+              "artifact_checksum_match"
+            ]
+          },
+          "description": "Ordered integrity checks; any failure raises an actionable error rather than rendering stale data."
+        }
+      }
+    },
+    "artifact_files": {
+      "type": "object",
+      "description": "Per-file expectations (columns for parquet, top-level keys for json).",
+      "additionalProperties": false,
+      "properties": {
+        "customer_features.parquet": {
+          "type": "object",
+          "properties": {
+            "required_columns": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["customer_id", "segment", "churn_proba", "decision"]
+            }
+          }
+        },
+        "cohort_retention.parquet": {
+          "type": "object",
+          "properties": {
+            "required_columns": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["cohort_month", "months_since", "retention_rate", "observability"]
+            }
+          }
+        },
+        "segment_profile.parquet": {
+          "type": "object",
+          "properties": {
+            "required_columns": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["cluster_id", "size", "display_label"]
+            }
+          }
+        },
+        "recommendations.parquet": {
+          "type": "object",
+          "properties": {
+            "required_columns": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["customer_id", "stock_code", "description", "score", "is_popularity_fallback"]
+            }
+          }
+        },
+        "evaluation.json": {
+          "type": "object",
+          "properties": {
+            "conforms_to": { "const": "evaluation.schema.json" }
+          }
+        },
+        "manifest.json": {
+          "type": "object",
+          "properties": {
+            "conforms_to": { "const": "run-manifest.schema.json" }
+          }
+        }
+      }
+    },
+    "display_requirements": {
+      "type": "array",
+      "description": "Decision-centred UX obligations surfaced with every output (FR-024, Principle V).",
+      "items": { "type": "string" },
+      "default": [
+        "show data_source + is_simulation banner",
+        "show run_id and artifact_schema_version",
+        "churn flags show threshold, uncertainty, and non-causal warning",
+        "recommendations show product name, score, baseline context, fallback status",
+        "cohort views expose censoring/maturity",
+        "segments show feature evidence and stability, not names alone",
+        "every headline links to a docs/claims.json entry"
+      ]
+    }
+  }
+}

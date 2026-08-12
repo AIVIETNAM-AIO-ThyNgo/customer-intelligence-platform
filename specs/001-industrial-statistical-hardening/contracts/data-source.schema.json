@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cip/contracts/data-source.schema.json",
+  "title": "Data Source Declaration",
+  "description": "Explicit real or synthetic data source for a pipeline run. The pipeline MUST NOT infer a source from the presence of a file (FR-001). Headline claims may only be backed by data_source=uci (Clarification C1).",
+  "type": "object",
+  "required": ["data_source"],
+  "additionalProperties": false,
+  "properties": {
+    "data_source": {
+      "type": "string",
+      "enum": ["synthetic", "uci"],
+      "description": "synthetic = simulation/CI/demo only; uci = real UCI Online Retail II."
+    },
+    "input_path": {
+      "type": ["string", "null"],
+      "description": "Filesystem path to the source workbook/CSV. REQUIRED when data_source=uci."
+    },
+    "input_sha256": {
+      "type": ["string", "null"],
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "SHA-256 of the real source file, recorded for provenance."
+    },
+    "format": {
+      "type": "string",
+      "enum": ["xlsx", "csv"],
+      "default": "xlsx",
+      "description": "xlsx is authoritative for UCI 502; csv must be a documented, checksum-verified conversion."
+    },
+    "sheets": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Worksheet names for xlsx sources.",
+      "default": ["Year 2009-2010", "Year 2010-2011"]
+    },
+    "column_map": {
+      "type": "object",
+      "description": "Raw-header -> canonical-column mapping applied at ingestion.",
+      "additionalProperties": { "type": "string" }
+    },
+    "licence": {
+      "type": "string",
+      "description": "Dataset licence identifier, e.g. 'CC BY 4.0'."
+    },
+    "citation": {
+      "type": "string",
+      "description": "Attribution string for the dataset."
+    },
+    "is_simulation": {
+      "type": "boolean",
+      "description": "Derived: true iff data_source=synthetic. Gates whether outputs may be headline claims."
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "data_source": { "const": "uci" } } },
+      "then": {
+        "required": ["input_path"],
+        "properties": { "input_path": { "type": "string", "minLength": 1 } }
+      }
+    },
+    {
+      "if": { "properties": { "data_source": { "const": "synthetic" } } },
+      "then": { "properties": { "is_simulation": { "const": true } } }
+    }
+  ]
+}

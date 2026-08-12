@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0.0",
+  "run_id": "c406cbf65eb53179",
+  "data_source": "uci_online_retail_ii",
+  "claims": [
+    {
+      "id": "churn-test-auc",
+      "claim": "The calibrated churn-risk model has temporal-test ROC-AUC 0.771.",
+      "artifact": "evaluation.json#/churn/candidate/roc_auc",
+      "population": "5,179 eligible customer-snapshot records at the locked test snapshot",
+      "window": "features before 2011-09-10; outcomes during the following 90 days",
+      "uncertainty": "customer bootstrap 95% CI 0.758-0.783",
+      "limitation": "predictive association; not treatment effect"
+    },
+    {
+      "id": "churn-vs-recency",
+      "claim": "The full model does not show a clear AUC improvement over recency alone.",
+      "artifact": "evaluation.json#/churn/recency_only_auc_effect",
+      "population": "paired locked-test customers",
+      "window": "locked temporal test",
+      "uncertainty": "effect 0.0045; customer bootstrap 95% CI -0.0040 to 0.0140",
+      "limitation": "interval includes no improvement"
+    },
+    {
+      "id": "recommendation-ndcg",
+      "claim": "The item-similarity recommender beats popularity on next-basket NDCG@5.",
+      "artifact": "evaluation.json#/recommendation/paired_effects/ndcg",
+      "population": "4,255 customers with at least two baskets",
+      "window": "per-customer last basket held out",
+      "uncertainty": "paired lift 0.0449; customer bootstrap 95% CI 0.0388-0.0514",
+      "limitation": "offline ranking evidence; no conversion or revenue causality"
+    },
+    {
+      "id": "segments-selected",
+      "claim": "Three descriptive clusters satisfy the configured selection evidence.",
+      "artifact": "evaluation.json#/segmentation",
+      "population": "identified customers with purchase history",
+      "window": "full descriptive observation period",
+      "uncertainty": "gap simulation uncertainty and seed ARI are in segment_selection.parquet",
+      "limitation": "clustering has no ground truth and labels are rule-based descriptions"
+    }
+  ]
+}

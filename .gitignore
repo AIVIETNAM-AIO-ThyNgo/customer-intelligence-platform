@@ -1,10 +1,26 @@
+# Build and tooling caches
 __pycache__/
 *.pyc
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 *.egg-info/
 .venv/
+.DS_Store
+
+# Inputs and generated artifacts. Raw sources are licensed downloads and run
+# outputs are reproducible from the pipeline, so neither belongs in git.
 data/raw/*
 !data/raw/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
-.DS_Store
+
+# Assistant and generator scaffolding. These are tools that produce the project,
+# not deliverables of it. Project documentation lives in docs/ and specs/, and
+# both are tracked; .github/workflows/ is tracked because CI is project config.
+.claude/*
+.superdesign/*
+.specify/*
+.agents/*
+.github/agents/
+.github/prompts/
