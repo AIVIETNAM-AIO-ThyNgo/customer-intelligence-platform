@@ -1,26 +1,79 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "customer-intelligence-platform"
-version = "0.1.0"
-requires-python = ">=3.11"
+version = "1.0.0"
+description = "Evidence-first temporal customer analytics case study"
+readme = "README.md"
+requires-python = ">=3.11,<3.15"
+license = {text = "MIT"}
 dependencies = [
-    "pandas>=2.0",
-    "numpy>=1.26",
-    "scikit-learn>=1.4",
-    "scipy>=1.11",
-    "duckdb>=0.10",
-    "pyarrow>=14.0",
-    "streamlit>=1.30",
+    "duckdb>=1.1,<2",
+    "joblib>=1.4,<2",
+    "numpy>=2.0,<3",
+    "openpyxl>=3.1,<4",
+    "pandas>=2.2,<4",
+    "pyarrow>=17,<24",
+    "scikit-learn>=1.5,<2",
+    "scipy>=1.13,<2",
+    "streamlit>=1.39,<2",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = [
+    "coverage[toml]>=7.6,<8",
+    "ipykernel>=6.29,<8",
+    "jupyter>=1.1,<2",
+    "mypy>=1.11,<2",
+    "nbclient>=0.10,<1",
+    "nbformat>=5.10,<6",
+    "pandas-stubs>=2.2,<4",
+    "pre-commit>=4,<5",
+    "pytest>=8.3,<10",
+    "pytest-cov>=5,<8",
+    "ruff>=0.8,<1",
+]
+
+[project.scripts]
+cip-pipeline = "cip.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.coverage.run]
+source = ["cip"]
+branch = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true
+exclude = ["notebooks/"]
+
+# Third-party libraries without type stubs (scikit-learn ships no py.typed marker).
+[[tool.mypy.overrides]]
+module = ["sklearn.*", "duckdb.*", "joblib.*"]
+ignore_missing_imports = true
+
+[tool.uv]
+# Use the OS/system trust store for TLS. Required behind corporate MITM proxies
+# whose CA is in the system keychain but not in uv's bundled webpki roots
+# (otherwise `uv sync` / `uv python install` fail with `invalid peer certificate:
+# UnknownIssuer`). Harmless in CI, where the system store holds the public roots.
+native-tls = true

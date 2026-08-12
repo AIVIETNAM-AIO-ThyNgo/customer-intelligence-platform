@@ -1,22 +1,15 @@
-from cip.sql_layer.analytics import cohort_retention, customer_features, customer_order_ltv
+from cip.sql_layer.analytics import cohort_retention, cumulative_customer_revenue
 
 
-def test_customer_features_columns(features):
-    expected = {"customer_id", "recency_days", "frequency", "monetary",
-                "avg_order_value", "tenure_days"}
-    assert expected.issubset(set(features.columns))
-    assert (features["recency_days"] >= 0).all()
-    assert (features["frequency"] >= 1).all()
+def test_cohort_grid_distinguishes_zero_from_censored(con):
+    cohort = cohort_retention(con)
+    assert {"is_observed", "period_retention_rate"} <= set(cohort)
+    assert cohort.loc[~cohort["is_observed"], "period_retention_rate"].isna().all()
+    observed_zero = cohort[cohort["is_observed"] & (cohort["active_customers"] == 0)]
+    assert len(observed_zero) > 0
 
 
-def test_cohort_month_zero_is_full_retention(con):
-    coh = cohort_retention(con)
-    m0 = coh[coh["months_since"] == 0]
-    assert (m0["retention_rate"] > 0.999).all()
-
-
-def test_ltv_cumulative_is_monotonic(con):
-    ltv = customer_order_ltv(con)
-    sample = ltv[ltv["customer_id"] == ltv["customer_id"].iloc[0]].sort_values("order_seq")
-    diffs = sample["cumulative_revenue"].diff().dropna()
-    assert (diffs >= -1e-9).all()
+def test_cumulative_net_revenue_has_honest_name_and_return_effect(con):
+    revenue = cumulative_customer_revenue(con)
+    assert "cumulative_net_revenue" in revenue
+    assert not any("ltv" in column.lower() for column in revenue.columns)

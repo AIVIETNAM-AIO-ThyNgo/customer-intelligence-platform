@@ -1,42 +1,39 @@
 import numpy as np
-import pandas as pd
+import pytest
+
 from cip.scoring.churn_model import (
-    CHURN_FEATURES, make_churn_dataset, build_pipeline, train_churn_model,
-    predict_churn_proba, threshold_sweep, choose_threshold, decide,
+    PlattCalibrator,
+    choose_temporal_snapshots,
+    choose_threshold,
+    make_churn_dataset,
+    threshold_sweep,
+    train_churn_model,
 )
 
 
-def _cutoff(transactions):
-    return transactions["invoice_date"].max() - pd.Timedelta(days=120)
+def test_temporal_snapshots_and_feature_label_boundaries(transactions):
+    snapshots = choose_temporal_snapshots(transactions, horizon_days=90, spacing_days=120)
+    assert snapshots.train < snapshots.validation < snapshots.test
+    assert snapshots.validation - snapshots.train >= np.timedelta64(90, "D")
+    X, y = make_churn_dataset(transactions, snapshots.test, horizon_days=90)
+    assert len(X) == len(y) and y.nunique() == 2
+    assert set(X.index) == set(y.index)
 
 
-def test_make_churn_dataset_is_binary(transactions):
-    X, y = make_churn_dataset(transactions, cutoff=_cutoff(transactions), horizon_days=90)
-    assert list(X.columns) == CHURN_FEATURES
-    assert set(y.unique()).issubset({0, 1})
-    assert len(set(y.unique())) == 2
+def test_horizon_censoring_is_rejected(transactions):
+    with pytest.raises(ValueError, match="extends beyond"):
+        make_churn_dataset(transactions, transactions["invoice_date"].max(), horizon_days=90)
 
 
-def test_proba_in_unit_interval(transactions):
-    X, y = make_churn_dataset(transactions, cutoff=_cutoff(transactions))
-    model = train_churn_model(X, y)
-    proba = predict_churn_proba(model, X)
-    assert proba.shape[0] == len(X)
-    assert (proba >= 0).all() and (proba <= 1).all()
-
-
-def test_threshold_and_decision(transactions):
-    X, y = make_churn_dataset(transactions, cutoff=_cutoff(transactions))
-    model = train_churn_model(X, y)
-    proba = predict_churn_proba(model, X)
-    sweep = threshold_sweep(y.values, proba, cost_fp=1.0, cost_fn=5.0)
-    assert {"threshold", "expected_cost", "precision", "recall"}.issubset(sweep.columns)
-    t = choose_threshold(sweep)
-    assert 0.0 < t < 1.0
-    d = decide(proba, t)
-    assert set(np.unique(d)).issubset({0, 1})
-
-
-def test_build_pipeline_is_unfitted():
-    pipe = build_pipeline()
-    assert pipe.steps[-1][0] == "clf"
+def test_calibration_and_threshold_use_separate_inputs(transactions):
+    snapshots = choose_temporal_snapshots(transactions)
+    X_train, y_train = make_churn_dataset(transactions, snapshots.train)
+    X_val, y_val = make_churn_dataset(transactions, snapshots.validation)
+    model = train_churn_model(X_train, y_train)
+    raw = model.predict_proba(X_val)[:, 1]
+    calibrated = PlattCalibrator().fit(raw, y_val).predict(raw)
+    assert np.all((calibrated >= 0) & (calibrated <= 1))
+    sweep = threshold_sweep(y_val, calibrated, 1, 5, capacity_fraction=0.2)
+    threshold = choose_threshold(sweep)
+    selected = sweep[np.isclose(sweep["threshold"], threshold)].iloc[0]
+    assert bool(selected["within_capacity"])

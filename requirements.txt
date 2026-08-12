@@ -1,8 +1,0 @@
-pandas>=2.0
-numpy>=1.26
-scikit-learn>=1.4
-scipy>=1.11
-duckdb>=0.10
-pyarrow>=14.0
-streamlit>=1.30
-pytest>=8.0

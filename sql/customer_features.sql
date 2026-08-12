@@ -4,6 +4,7 @@ WITH orders AS (
            min(invoice_date) AS order_date,
            sum(line_revenue) AS order_revenue
     FROM transactions
+    WHERE quantity > 0 AND NOT is_return
     GROUP BY customer_id, invoice
 ),
 agg AS (
@@ -11,7 +12,7 @@ agg AS (
            max(order_date) AS last_order,
            min(order_date) AS first_order,
            count(*)        AS frequency,
-           sum(order_revenue) AS monetary,
+       sum(order_revenue) AS monetary,
            avg(order_revenue) AS avg_order_value
     FROM orders
     GROUP BY customer_id

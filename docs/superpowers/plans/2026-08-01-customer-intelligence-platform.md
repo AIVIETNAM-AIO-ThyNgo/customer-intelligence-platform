@@ -136,6 +136,7 @@ dashboard:
 
 ```python
 """Customer Intelligence Platform package."""
+
 __version__ = "0.1.0"
 ```
 
@@ -173,18 +174,21 @@ import pytest
 def transactions():
     from cip.data.generate import generate_transactions
     from cip.data.loader import clean_transactions
+
     return clean_transactions(generate_transactions(n_customers=300, seed=1))
 
 
 @pytest.fixture
 def con(transactions):
     from cip.data.loader import get_duckdb_connection
+
     return get_duckdb_connection(transactions)
 
 
 @pytest.fixture
 def features(con):
     from cip.sql_layer.analytics import customer_features
+
     return customer_features(con)
 ```
 
@@ -226,8 +230,16 @@ import pandas as pd
 from cip.data.generate import generate_transactions
 from cip.data.loader import clean_transactions, load_transactions, get_duckdb_connection
 
-RAW_COLS = {"invoice", "stock_code", "description", "quantity",
-            "invoice_date", "price", "customer_id", "country"}
+RAW_COLS = {
+    "invoice",
+    "stock_code",
+    "description",
+    "quantity",
+    "invoice_date",
+    "price",
+    "customer_id",
+    "country",
+}
 
 
 def test_generate_schema():
@@ -270,8 +282,16 @@ Expected: FAIL / errors — `cip.data.generate` and `cip.data.loader` do not exi
 import numpy as np
 import pandas as pd
 
-_COUNTRIES = ["United Kingdom", "France", "Germany", "Spain",
-              "Netherlands", "EIRE", "Portugal", "Belgium"]
+_COUNTRIES = [
+    "United Kingdom",
+    "France",
+    "Germany",
+    "Spain",
+    "Netherlands",
+    "EIRE",
+    "Portugal",
+    "Belgium",
+]
 _PRODUCTS = [(f"SKU{1000 + i}", f"Product {i}") for i in range(60)]
 
 _START = pd.Timestamp("2023-01-01")
@@ -310,9 +330,19 @@ def generate_transactions(n_customers: int = 2000, seed: int = 42) -> pd.DataFra
                 rows.append((invoice, sku, desc, qty, order_date, price, cid, country))
             gap = max(int(rng.normal(base_gap, base_gap * 0.3)), 3)
             order_date = order_date + pd.Timedelta(days=gap)
-    df = pd.DataFrame(rows, columns=["invoice", "stock_code", "description",
-                                     "quantity", "invoice_date", "price",
-                                     "customer_id", "country"])
+    df = pd.DataFrame(
+        rows,
+        columns=[
+            "invoice",
+            "stock_code",
+            "description",
+            "quantity",
+            "invoice_date",
+            "price",
+            "customer_id",
+            "country",
+        ],
+    )
     df["invoice_date"] = pd.to_datetime(df["invoice_date"])
     return df
 ```
@@ -326,15 +356,28 @@ import pandas as pd
 from cip.config import RAW_CSV
 from cip.data.generate import generate_transactions
 
-TRANSACTION_COLUMNS = ["invoice", "stock_code", "description", "quantity",
-                       "invoice_date", "price", "customer_id", "country",
-                       "line_revenue"]
+TRANSACTION_COLUMNS = [
+    "invoice",
+    "stock_code",
+    "description",
+    "quantity",
+    "invoice_date",
+    "price",
+    "customer_id",
+    "country",
+    "line_revenue",
+]
 
 # Maps the real Online Retail II headers onto our canonical names.
 _RAW_RENAME = {
-    "Invoice": "invoice", "StockCode": "stock_code", "Description": "description",
-    "Quantity": "quantity", "InvoiceDate": "invoice_date", "Price": "price",
-    "Customer ID": "customer_id", "Country": "country",
+    "Invoice": "invoice",
+    "StockCode": "stock_code",
+    "Description": "description",
+    "Quantity": "quantity",
+    "InvoiceDate": "invoice_date",
+    "Price": "price",
+    "Customer ID": "customer_id",
+    "Country": "country",
 }
 
 
@@ -409,8 +452,14 @@ from cip.sql_layer.analytics import cohort_retention, customer_features, custome
 
 
 def test_customer_features_columns(features):
-    expected = {"customer_id", "recency_days", "frequency", "monetary",
-                "avg_order_value", "tenure_days"}
+    expected = {
+        "customer_id",
+        "recency_days",
+        "frequency",
+        "monetary",
+        "avg_order_value",
+        "tenure_days",
+    }
     assert expected.issubset(set(features.columns))
     assert (features["recency_days"] >= 0).all()
     assert (features["frequency"] >= 1).all()
@@ -593,8 +642,13 @@ git commit -m "feat(sql): duckdb cohort, customer-feature, and windowed LTV quer
 # tests/test_segmentation.py
 import numpy as np
 from cip.segmentation.kmeans_segments import (
-    RFM_COLUMNS, build_rfm, prepare_matrix, evaluate_k, recommend_k,
-    fit_segments, segment_profile,
+    RFM_COLUMNS,
+    build_rfm,
+    prepare_matrix,
+    evaluate_k,
+    recommend_k,
+    fit_segments,
+    segment_profile,
 )
 
 
@@ -645,8 +699,7 @@ from sklearn.metrics import silhouette_score
 from sklearn.preprocessing import StandardScaler
 
 RFM_COLUMNS = ["recency_days", "frequency", "monetary"]
-_SEGMENT_NAMES = ["Champions", "Loyal", "Potential", "At-Risk",
-                  "Hibernating", "Low-Value"]
+_SEGMENT_NAMES = ["Champions", "Loyal", "Potential", "At-Risk", "Hibernating", "Low-Value"]
 
 
 def build_rfm(features: pd.DataFrame) -> pd.DataFrame:
@@ -671,15 +724,17 @@ def _reference_log_inertia(X: np.ndarray, k: int, seed: int, n_ref: int) -> floa
     return float(np.mean(logs))
 
 
-def evaluate_k(X: np.ndarray, k_values: Iterable[int],
-               seed: int = 42, n_ref: int = 5) -> pd.DataFrame:
+def evaluate_k(
+    X: np.ndarray, k_values: Iterable[int], seed: int = 42, n_ref: int = 5
+) -> pd.DataFrame:
     rows = []
     for k in k_values:
         km = KMeans(n_clusters=k, random_state=seed, n_init=10).fit(X)
         sil = float(silhouette_score(X, km.labels_)) if k > 1 else float("nan")
         gap = _reference_log_inertia(X, k, seed, n_ref) - np.log(max(km.inertia_, 1e-12))
-        rows.append({"k": int(k), "inertia": float(km.inertia_),
-                     "silhouette": sil, "gap": float(gap)})
+        rows.append(
+            {"k": int(k), "inertia": float(km.inertia_), "silhouette": sil, "gap": float(gap)}
+        )
     return pd.DataFrame(rows)
 
 
@@ -696,16 +751,19 @@ def fit_segments(X: np.ndarray, k: int, seed: int = 42):
 def segment_profile(rfm: pd.DataFrame, labels: np.ndarray) -> pd.DataFrame:
     df = rfm.copy()
     df["segment"] = labels
-    prof = df.groupby("segment").agg(
-        size=("recency_days", "size"),
-        recency_days=("recency_days", "mean"),
-        frequency=("frequency", "mean"),
-        monetary=("monetary", "mean"),
-    ).reset_index()
+    prof = (
+        df.groupby("segment")
+        .agg(
+            size=("recency_days", "size"),
+            recency_days=("recency_days", "mean"),
+            frequency=("frequency", "mean"),
+            monetary=("monetary", "mean"),
+        )
+        .reset_index()
+    )
     ranked = prof.sort_values("monetary", ascending=False).reset_index(drop=True)
     ranked["label"] = [
-        _SEGMENT_NAMES[i] if i < len(_SEGMENT_NAMES) else f"Segment {i}"
-        for i in range(len(ranked))
+        _SEGMENT_NAMES[i] if i < len(_SEGMENT_NAMES) else f"Segment {i}" for i in range(len(ranked))
     ]
     return ranked.sort_values("segment").reset_index(drop=True)
 ```
@@ -749,8 +807,14 @@ git commit -m "feat(segmentation): RFM K-Means with elbow/silhouette/gap k-selec
 import numpy as np
 import pandas as pd
 from cip.scoring.churn_model import (
-    CHURN_FEATURES, make_churn_dataset, build_pipeline, train_churn_model,
-    predict_churn_proba, threshold_sweep, choose_threshold, decide,
+    CHURN_FEATURES,
+    make_churn_dataset,
+    build_pipeline,
+    train_churn_model,
+    predict_churn_proba,
+    threshold_sweep,
+    choose_threshold,
+    decide,
 )
 
 
@@ -804,32 +868,36 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-CHURN_FEATURES = ["recency_days", "frequency", "monetary",
-                  "avg_order_value", "tenure_days"]
+CHURN_FEATURES = ["recency_days", "frequency", "monetary", "avg_order_value", "tenure_days"]
 
 
-def make_churn_dataset(transactions: pd.DataFrame, cutoff,
-                       horizon_days: int = 90):
+def make_churn_dataset(transactions: pd.DataFrame, cutoff, horizon_days: int = 90):
     """Temporal split: features from pre-cutoff behaviour predict whether the
     customer buys again within `horizon_days` after cutoff. Avoids label leakage.
     """
     cutoff = pd.Timestamp(cutoff)
     horizon_end = cutoff + pd.Timedelta(days=horizon_days)
     pre = transactions[transactions["invoice_date"] < cutoff]
-    post = transactions[(transactions["invoice_date"] >= cutoff)
-                        & (transactions["invoice_date"] < horizon_end)]
+    post = transactions[
+        (transactions["invoice_date"] >= cutoff) & (transactions["invoice_date"] < horizon_end)
+    ]
 
-    orders = (pre.groupby(["customer_id", "invoice"])
-                 .agg(order_date=("invoice_date", "min"),
-                      order_revenue=("line_revenue", "sum"))
-                 .reset_index())
-    feat = (orders.groupby("customer_id")
-                  .agg(last_order=("order_date", "max"),
-                       first_order=("order_date", "min"),
-                       frequency=("invoice", "nunique"),
-                       monetary=("order_revenue", "sum"),
-                       avg_order_value=("order_revenue", "mean"))
-                  .reset_index())
+    orders = (
+        pre.groupby(["customer_id", "invoice"])
+        .agg(order_date=("invoice_date", "min"), order_revenue=("line_revenue", "sum"))
+        .reset_index()
+    )
+    feat = (
+        orders.groupby("customer_id")
+        .agg(
+            last_order=("order_date", "max"),
+            first_order=("order_date", "min"),
+            frequency=("invoice", "nunique"),
+            monetary=("order_revenue", "sum"),
+            avg_order_value=("order_revenue", "mean"),
+        )
+        .reset_index()
+    )
     feat["recency_days"] = (cutoff - feat["last_order"]).dt.days.astype(int)
     feat["tenure_days"] = (cutoff - feat["first_order"]).dt.days.astype(int)
 
@@ -841,10 +909,12 @@ def make_churn_dataset(transactions: pd.DataFrame, cutoff,
 
 
 def build_pipeline(seed: int = 42) -> Pipeline:
-    return Pipeline([
-        ("scaler", StandardScaler()),
-        ("clf", LogisticRegression(max_iter=1000, random_state=seed)),
-    ])
+    return Pipeline(
+        [
+            ("scaler", StandardScaler()),
+            ("clf", LogisticRegression(max_iter=1000, random_state=seed)),
+        ]
+    )
 
 
 def train_churn_model(X: pd.DataFrame, y: pd.Series, seed: int = 42) -> Pipeline:
@@ -866,10 +936,14 @@ def threshold_sweep(y_true, proba, cost_fp: float, cost_fn: float) -> pd.DataFra
         fn = int(((pred == 0) & (y_true == 1)).sum())
         precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
         recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-        rows.append({"threshold": round(float(t), 3),
-                     "expected_cost": float(cost_fp * fp + cost_fn * fn),
-                     "precision": float(precision),
-                     "recall": float(recall)})
+        rows.append(
+            {
+                "threshold": round(float(t), 3),
+                "expected_cost": float(cost_fp * fp + cost_fn * fn),
+                "precision": float(precision),
+                "recall": float(recall),
+            }
+        )
     return pd.DataFrame(rows)
 
 
@@ -929,8 +1003,7 @@ def test_recommend_excludes_owned(transactions):
     recs = recommend(data, model, cid, n=5)
     assert len(recs) <= 5
     u = data.customer_ids.index(cid)
-    owned = {data.stock_codes[i] for i in range(len(data.stock_codes))
-             if data.matrix[u, i] > 0}
+    owned = {data.stock_codes[i] for i in range(len(data.stock_codes)) if data.matrix[u, i] > 0}
     assert all(r not in owned for r in recs)
     assert all(r in data.stock_codes for r in recs)
 ```
@@ -952,22 +1025,25 @@ from sklearn.neighbors import NearestNeighbors
 
 @dataclass
 class UserItemData:
-    matrix: np.ndarray          # users x items
+    matrix: np.ndarray  # users x items
     customer_ids: list
     stock_codes: list
 
 
 def build_user_item(transactions: pd.DataFrame) -> UserItemData:
     pivot = transactions.pivot_table(
-        index="customer_id", columns="stock_code",
-        values="quantity", aggfunc="sum", fill_value=0)
-    return UserItemData(matrix=pivot.values.astype(float),
-                        customer_ids=list(pivot.index),
-                        stock_codes=list(pivot.columns))
+        index="customer_id", columns="stock_code", values="quantity", aggfunc="sum", fill_value=0
+    )
+    return UserItemData(
+        matrix=pivot.values.astype(float),
+        customer_ids=list(pivot.index),
+        stock_codes=list(pivot.columns),
+    )
 
 
-def fit_item_neighbors(data: UserItemData, metric: str = "cosine",
-                       n_neighbors: int = 20) -> NearestNeighbors:
+def fit_item_neighbors(
+    data: UserItemData, metric: str = "cosine", n_neighbors: int = 20
+) -> NearestNeighbors:
     item_matrix = data.matrix.T  # items x users
     n = min(n_neighbors, item_matrix.shape[0])
     model = NearestNeighbors(metric=metric, n_neighbors=n)
@@ -975,8 +1051,7 @@ def fit_item_neighbors(data: UserItemData, metric: str = "cosine",
     return model
 
 
-def recommend(data: UserItemData, model: NearestNeighbors,
-              customer_id: int, n: int = 5) -> list:
+def recommend(data: UserItemData, model: NearestNeighbors, customer_id: int, n: int = 5) -> list:
     if customer_id not in data.customer_ids:
         return []
     u = data.customer_ids.index(customer_id)
@@ -1034,6 +1109,7 @@ from cip.evaluation.stats import cross_val_scores, compare_models, bootstrap_ci
 def test_cross_val_scores_length():
     from sklearn.linear_model import LogisticRegression
     from sklearn.datasets import make_classification
+
     X, y = make_classification(n_samples=200, random_state=0)
     scores = cross_val_scores(LogisticRegression(max_iter=500), X, y, cv=4)
     assert len(scores) == 4
@@ -1069,8 +1145,9 @@ from scipy import stats
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 
 
-def cross_val_scores(estimator, X, y, cv: int = 5,
-                     scoring: str = "roc_auc", seed: int = 42) -> np.ndarray:
+def cross_val_scores(
+    estimator, X, y, cv: int = 5, scoring: str = "roc_auc", seed: int = 42
+) -> np.ndarray:
     skf = StratifiedKFold(n_splits=cv, shuffle=True, random_state=seed)
     return cross_val_score(estimator, X, y, cv=skf, scoring=scoring)
 
@@ -1089,12 +1166,10 @@ def compare_models(baseline_scores, candidate_scores, alpha: float = 0.05) -> di
     }
 
 
-def bootstrap_ci(data, n_boot: int = 2000, ci: float = 0.95,
-                 seed: int = 42) -> tuple[float, float]:
+def bootstrap_ci(data, n_boot: int = 2000, ci: float = 0.95, seed: int = 42) -> tuple[float, float]:
     data = np.asarray(data)
     rng = np.random.default_rng(seed)
-    means = np.array([rng.choice(data, size=len(data), replace=True).mean()
-                      for _ in range(n_boot)])
+    means = np.array([rng.choice(data, size=len(data), replace=True).mean() for _ in range(n_boot)])
     lo = float(np.percentile(means, (1 - ci) / 2 * 100))
     hi = float(np.percentile(means, (1 + ci) / 2 * 100))
     return lo, hi
@@ -1148,8 +1223,13 @@ def test_run_writes_all_artifacts(tmp_path):
     tx = clean_transactions(generate_transactions(n_customers=300, seed=1))
     result = run(tmp_path, transactions=tx, k_values=range(2, 5))
 
-    for name in ["cohort_retention.parquet", "customer_features.parquet",
-                 "segment_profile.parquet", "k_scores.parquet", "evaluation.json"]:
+    for name in [
+        "cohort_retention.parquet",
+        "customer_features.parquet",
+        "segment_profile.parquet",
+        "k_scores.parquet",
+        "evaluation.json",
+    ]:
         assert (tmp_path / name).exists(), name
 
     feats = pd.read_parquet(tmp_path / "customer_features.parquet")
@@ -1181,17 +1261,27 @@ from cip.config import PROCESSED_DIR
 from cip.data.loader import get_duckdb_connection, load_transactions
 from cip.sql_layer.analytics import cohort_retention, customer_features
 from cip.segmentation.kmeans_segments import (
-    build_rfm, prepare_matrix, evaluate_k, recommend_k, fit_segments, segment_profile,
+    build_rfm,
+    prepare_matrix,
+    evaluate_k,
+    recommend_k,
+    fit_segments,
+    segment_profile,
 )
 from cip.scoring.churn_model import (
-    make_churn_dataset, build_pipeline, train_churn_model,
-    predict_churn_proba, threshold_sweep, choose_threshold, decide, CHURN_FEATURES,
+    make_churn_dataset,
+    build_pipeline,
+    train_churn_model,
+    predict_churn_proba,
+    threshold_sweep,
+    choose_threshold,
+    decide,
+    CHURN_FEATURES,
 )
 from cip.evaluation.stats import cross_val_scores, compare_models, bootstrap_ci
 
 
-def run(output_dir, transactions: pd.DataFrame | None = None,
-        k_values=range(2, 9)) -> dict:
+def run(output_dir, transactions: pd.DataFrame | None = None, k_values=range(2, 9)) -> dict:
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1227,11 +1317,17 @@ def run(output_dir, transactions: pd.DataFrame | None = None,
     dec_map = dict(zip(X_churn.index.tolist(), decisions.tolist()))
 
     # --- Evaluation gate: candidate model vs a stratified baseline ---
-    candidate_scores = cross_val_scores(build_pipeline(), X_churn, y_churn,
-                                        cv=5, scoring="roc_auc", seed=42)
+    candidate_scores = cross_val_scores(
+        build_pipeline(), X_churn, y_churn, cv=5, scoring="roc_auc", seed=42
+    )
     baseline_scores = cross_val_scores(
         DummyClassifier(strategy="stratified", random_state=42),
-        X_churn, y_churn, cv=5, scoring="roc_auc", seed=42)
+        X_churn,
+        y_churn,
+        cv=5,
+        scoring="roc_auc",
+        seed=42,
+    )
     comparison = compare_models(baseline_scores, candidate_scores)
     auc_lo, auc_hi = bootstrap_ci(candidate_scores, n_boot=2000, ci=0.95, seed=42)
 
@@ -1319,7 +1415,7 @@ def test_dashboard_has_main():
     path = Path(__file__).resolve().parents[1] / "app" / "dashboard.py"
     spec = importlib.util.spec_from_file_location("dashboard", path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)          # must not error at import
+    spec.loader.exec_module(module)  # must not error at import
     assert hasattr(module, "main")
 ```
 
@@ -1361,8 +1457,7 @@ def main():
     cohort, feats, profile, evaluation = _load_artifacts()
 
     st.header("1. Retention (cohort analysis)")
-    heat = cohort.pivot(index="cohort_month", columns="months_since",
-                        values="retention_rate")
+    heat = cohort.pivot(index="cohort_month", columns="months_since", values="retention_rate")
     st.dataframe(heat.style.format("{:.0%}"))
 
     st.header("2. Segments")
@@ -1385,10 +1480,12 @@ def main():
 
     st.header("5. Evaluation gate")
     comp = evaluation["model_comparison"]
-    st.write(f"Candidate AUC {comp['mean_candidate']:.3f} vs baseline "
-             f"{comp['mean_baseline']:.3f} "
-             f"(p = {comp['p_value']:.4f}, "
-             f"significant = {comp['significant']})")
+    st.write(
+        f"Candidate AUC {comp['mean_candidate']:.3f} vs baseline "
+        f"{comp['mean_baseline']:.3f} "
+        f"(p = {comp['p_value']:.4f}, "
+        f"significant = {comp['significant']})"
+    )
     lo, hi = evaluation["auc_ci"]
     st.write(f"95% bootstrap CI for candidate AUC: [{lo:.3f}, {hi:.3f}]")
     st.caption("See docs/business_recommendations.md for the action plan.")

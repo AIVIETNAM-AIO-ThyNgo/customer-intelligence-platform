@@ -1,48 +1,74 @@
+"""Explicit transaction-source loading."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
 import duckdb
 import pandas as pd
 
-from cip.config import RAW_CSV
+from cip.data.contracts import CleaningAudit
+from cip.data.contracts import clean_transactions as _clean_transactions
 from cip.data.generate import generate_transactions
 
-TRANSACTION_COLUMNS = ["invoice", "stock_code", "description", "quantity",
-                       "invoice_date", "price", "customer_id", "country",
-                       "line_revenue"]
-
-# Maps the real Online Retail II headers onto our canonical names.
 _RAW_RENAME = {
-    "Invoice": "invoice", "StockCode": "stock_code", "Description": "description",
-    "Quantity": "quantity", "InvoiceDate": "invoice_date", "Price": "price",
-    "Customer ID": "customer_id", "Country": "country",
+    "Invoice": "invoice",
+    "InvoiceNo": "invoice",
+    "StockCode": "stock_code",
+    "Description": "description",
+    "Quantity": "quantity",
+    "InvoiceDate": "invoice_date",
+    "Price": "price",
+    "UnitPrice": "price",
+    "Customer ID": "customer_id",
+    "CustomerID": "customer_id",
+    "Country": "country",
 }
 
 
-def _map_raw_columns(df: pd.DataFrame) -> pd.DataFrame:
-    return df.rename(columns=_RAW_RENAME)
+def _read_uci(path: Path) -> pd.DataFrame:
+    if not path.exists():
+        raise FileNotFoundError(f"UCI source not found: {path}")
+    suffix = path.suffix.lower()
+    if suffix in {".xlsx", ".xls"}:
+        sheets = pd.read_excel(path, sheet_name=None)
+        if not sheets:
+            raise ValueError(f"Workbook contains no sheets: {path}")
+        return pd.concat(sheets.values(), ignore_index=True)
+    if suffix == ".csv":
+        return pd.read_csv(path)
+    raise ValueError("UCI input must be an .xlsx, .xls or documented .csv conversion")
 
 
-def clean_transactions(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.copy()
-    df = df.dropna(subset=["customer_id"])
-    df = df[(df["quantity"] > 0) & (df["price"] > 0)]
-    df["customer_id"] = df["customer_id"].astype(int)
-    for col in ("invoice", "stock_code", "description", "country"):
-        df[col] = df[col].astype(str)
-    df["quantity"] = df["quantity"].astype(int)
-    df["price"] = df["price"].astype(float)
-    df["invoice_date"] = pd.to_datetime(df["invoice_date"])
-    df["line_revenue"] = df["quantity"] * df["price"]
-    return df[TRANSACTION_COLUMNS].reset_index(drop=True)
+def load_transactions(
+    source: str,
+    *,
+    path: Path | None = None,
+    synthetic_customers: int = 2_000,
+    seed: int = 42,
+) -> tuple[pd.DataFrame, CleaningAudit]:
+    """Load one explicitly selected source; silent fallback is prohibited."""
 
-
-def load_transactions() -> pd.DataFrame:
-    if RAW_CSV.exists():
-        raw = _map_raw_columns(pd.read_csv(RAW_CSV))
+    if source == "synthetic":
+        if path is not None:
+            raise ValueError("path must not be provided for the synthetic source")
+        raw = generate_transactions(n_customers=synthetic_customers, seed=seed)
+    elif source == "uci":
+        if path is None:
+            raise ValueError("path is required for the UCI source")
+        raw = _read_uci(Path(path))
     else:
-        raw = generate_transactions()
-    return clean_transactions(raw)
+        raise ValueError(f"Unsupported data source {source!r}; choose 'synthetic' or 'uci'")
+    return _clean_transactions(raw.rename(columns=_RAW_RENAME))
+
+
+def clean_transactions(frame: pd.DataFrame) -> pd.DataFrame:
+    """Compatibility helper returning only the cleaned frame."""
+
+    return _clean_transactions(frame)[0]
 
 
 def get_duckdb_connection(transactions: pd.DataFrame) -> duckdb.DuckDBPyConnection:
-    con = duckdb.connect(database=":memory:")
-    con.register("transactions", transactions)
-    return con
+    connection = duckdb.connect(database=":memory:")
+    connection.register("transactions", transactions)
+    return connection

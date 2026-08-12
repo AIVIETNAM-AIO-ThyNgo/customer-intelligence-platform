@@ -1,35 +1,30 @@
-import numpy as np
 from cip.segmentation.kmeans_segments import (
-    RFM_COLUMNS, build_rfm, prepare_matrix, evaluate_k, recommend_k,
-    fit_segments, segment_profile,
+    build_rfm,
+    evaluate_k,
+    fit_segments,
+    prepare_matrix,
+    recommend_k,
+    segment_profile,
 )
 
 
-def test_build_rfm_shape(features):
-    rfm = build_rfm(features)
-    assert list(rfm.columns) == RFM_COLUMNS
-    assert rfm.index.name == "customer_id"
-
-
-def test_evaluate_k_reports_every_k(features):
-    X = prepare_matrix(build_rfm(features))
-    scores = evaluate_k(X, k_values=range(2, 5), seed=42, n_ref=3)
-    assert set(scores["k"]) == {2, 3, 4}
-    assert scores["silhouette"].notna().all()
-
-
-def test_recommend_k_in_range(features):
-    X = prepare_matrix(build_rfm(features))
-    scores = evaluate_k(X, k_values=range(2, 5), seed=42, n_ref=3)
+def test_gap_uncertainty_stability_and_minimum_size_are_reported(features):
+    matrix = prepare_matrix(build_rfm(features))
+    scores = evaluate_k(matrix, range(2, 5), n_ref=5, stability_repeats=4)
+    assert {
+        "gap_se",
+        "gap_one_se_selected",
+        "stability_mean_ari",
+        "minimum_cluster_fraction",
+    } <= set(scores)
     assert recommend_k(scores) in {2, 3, 4}
 
 
-def test_fit_and_profile(features):
+def test_cluster_identifiers_are_neutral_and_labels_are_rule_traceable(features):
     rfm = build_rfm(features)
-    X = prepare_matrix(rfm)
-    model, labels = fit_segments(X, k=3, seed=42)
-    assert len(np.unique(labels)) == 3
-    prof = segment_profile(rfm, labels)
-    assert len(prof) == 3
-    assert "label" in prof.columns
-    assert prof["size"].sum() == len(rfm)
+    matrix = prepare_matrix(rfm)
+    _, labels = fit_segments(matrix, 3)
+    profile = segment_profile(rfm, labels)
+    assert profile["neutral_label"].str.match(r"Cluster \d+").all()
+    assert profile["label"].equals(profile["neutral_label"])
+    assert profile["label_rule"].str.contains("recency").all()

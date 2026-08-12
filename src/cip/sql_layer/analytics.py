@@ -7,8 +7,7 @@ from cip.config import SQL_DIR
 
 
 def run_sql_file(con: duckdb.DuckDBPyConnection, path: Path) -> pd.DataFrame:
-    sql = Path(path).read_text()
-    return con.execute(sql).fetchdf()
+    return con.execute(Path(path).read_text()).fetchdf()
 
 
 def cohort_retention(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
@@ -16,12 +15,11 @@ def cohort_retention(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
 
 
 def customer_features(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
-    df = run_sql_file(con, SQL_DIR / "customer_features.sql")
-    df["recency_days"] = df["recency_days"].astype(int)
-    df["tenure_days"] = df["tenure_days"].astype(int)
-    df["frequency"] = df["frequency"].astype(int)
-    return df
+    frame = run_sql_file(con, SQL_DIR / "customer_features.sql")
+    for column in ("recency_days", "tenure_days", "frequency"):
+        frame[column] = frame[column].astype(int)
+    return frame
 
 
-def customer_order_ltv(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
-    return run_sql_file(con, SQL_DIR / "ltv.sql")
+def cumulative_customer_revenue(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    return run_sql_file(con, SQL_DIR / "cumulative_customer_revenue.sql")

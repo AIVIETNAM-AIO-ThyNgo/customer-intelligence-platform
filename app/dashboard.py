@@ -1,64 +1,131 @@
-import json
+"""Streamlit dashboard.
+
+Reads only versioned, locked artifacts via ``cip.artifacts.load_bundle`` (FR-023):
+it never loads raw transactions and never fits models at interaction time. Every
+decision-support output carries run identity, uncertainty, limitations, and the
+non-causal warning (FR-024).
+"""
+
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 
+from cip.artifacts import ArtifactCompatibilityError, load_bundle
 from cip.config import PROCESSED_DIR
-from cip.data.loader import load_transactions
-from cip.action.recommender import build_user_item, fit_item_neighbors, recommend
 
 
-def _load_artifacts():
-    cohort = pd.read_parquet(PROCESSED_DIR / "cohort_retention.parquet")
-    feats = pd.read_parquet(PROCESSED_DIR / "customer_features.parquet")
-    profile = pd.read_parquet(PROCESSED_DIR / "segment_profile.parquet")
-    evaluation = json.loads((PROCESSED_DIR / "evaluation.json").read_text())
-    return cohort, feats, profile, evaluation
+def _safe_load(directory: Path):
+    try:
+        return load_bundle(directory), None
+    except (FileNotFoundError, ArtifactCompatibilityError, KeyError) as exc:
+        return None, str(exc)
 
 
-def main():
+def _provenance_banner(manifest: dict) -> None:
+    if manifest.get("is_simulation", True):
+        st.error(
+            "SIMULATION DATA — smoke-test output only. These numbers are NOT "
+            "evidence of real customer behaviour."
+        )
+    else:
+        st.success("Real dataset (UCI Online Retail II).")
+    st.caption(
+        f"run_id `{manifest.get('run_id', '?')}` · source `{manifest.get('data_source', '?')}` · "
+        f"rows {manifest.get('row_count', '?')} · "
+        f"artifact schema {manifest.get('artifact_schema_version', '?')} · "
+        f"code {manifest.get('code_version', '?')}"
+    )
+
+
+def main() -> None:
     st.set_page_config(page_title="Customer Intelligence Platform", layout="wide")
     st.title("Customer Intelligence Platform")
 
-    if not (PROCESSED_DIR / "evaluation.json").exists():
-        st.warning("No artifacts found. Run `python scripts/run_pipeline.py` first.")
+    bundle, error = _safe_load(PROCESSED_DIR)
+    if error is not None:
+        st.warning(
+            "Artifacts unavailable or incompatible: "
+            f"{error}\n\nRun `python scripts/run_pipeline.py --data-source uci "
+            "--input-path data/raw/online_retail_II.xlsx` (or `--data-source synthetic` "
+            "for a labelled smoke test) to (re)build the bundle."
+        )
         return
 
-    cohort, feats, profile, evaluation = _load_artifacts()
+    manifest = bundle["manifest"]
+    evaluation = bundle["evaluation"]
+    _provenance_banner(manifest)
 
     st.header("1. Retention (cohort analysis)")
-    heat = cohort.pivot(index="cohort_month", columns="months_since",
-                        values="retention_rate")
-    st.dataframe(heat.style.format("{:.0%}"))
+    cohort = bundle["cohorts"]
+    st.caption(evaluation.get("retention_definition", ""))
+    if {"cohort_month", "months_since", "retention_rate"}.issubset(cohort.columns):
+        heat = cohort.pivot(index="cohort_month", columns="months_since", values="retention_rate")
+        st.dataframe(heat.style.format("{:.0%}", na_rep="—"))
+        st.caption("Blank cells (—) are censored/unavailable follow-up, not zero retention.")
+    else:
+        st.dataframe(cohort)
 
     st.header("2. Segments")
-    st.dataframe(profile)
-    st.bar_chart(profile.set_index("label")["size"])
+    seg = evaluation.get("segmentation", {})
+    st.caption(
+        f"k = {seg.get('selected_k', evaluation.get('chosen_k', '?'))} · "
+        f"selection: {seg.get('selection_rule', 'see evaluation')}"
+    )
+    st.dataframe(bundle["segments"])
+    st.caption(
+        "Cluster IDs are neutral. Rule-based labels appear only when segmentation "
+        "is stable (mean ARI ≥ 0.75); otherwise IDs stay neutral."
+    )
 
     st.header("3. Churn scoring")
-    st.metric("Cost-optimal decision threshold", f"{evaluation['threshold']:.2f}")
-    st.bar_chart(feats["churn_proba"].dropna())
-    flagged = int((feats["decision"] == 1).sum())
-    st.write(f"Customers flagged for retention action: **{flagged}** of {len(feats)}")
+    churn = evaluation.get("churn", {})
+    policy = churn.get("locked_policy", {})
+    st.metric(
+        "Decision threshold (selected on validation)",
+        f"{policy.get('threshold', float('nan')):.2f}",
+    )
+    st.caption(f"Estimand: {churn.get('estimand', '')}")
+    candidate = churn.get("candidate", {})
+    interval = churn.get("roc_auc_interval", {})
+    if candidate:
+        st.write(
+            f"Test ROC-AUC **{candidate.get('roc_auc', float('nan')):.3f}** "
+            f"(95% CI [{interval.get('lower', float('nan')):.3f}, "
+            f"{interval.get('upper', float('nan')):.3f}], resampled over customers)."
+        )
+    feats = bundle["customers"]
+    if "decision" in feats.columns:
+        flagged = int((feats["decision"] == 1).sum())
+        st.write(f"Customers flagged for prioritised outreach: **{flagged}** of {len(feats)}")
+    if policy.get("warning"):
+        st.warning(policy["warning"])
 
     st.header("4. Next-best-item recommender")
-    tx = load_transactions()
-    data = build_user_item(tx)
-    model = fit_item_neighbors(data, metric="cosine", n_neighbors=20)
-    cid = st.selectbox("Customer", data.customer_ids)
-    if st.button("Recommend"):
-        st.write(recommend(data, model, cid, n=5))
+    recs = bundle["recommendations"]
+    rec_report = evaluation.get("recommendation", {})
+    st.caption(
+        f"Leave-last-basket-out eval @K={rec_report.get('k', 10)} · "
+        f"cold-start: {rec_report.get('cold_start_policy', 'popularity fallback')}"
+    )
+    cand = rec_report.get("candidate", {})
+    base = rec_report.get("popularity_baseline", {})
+    if cand and base:
+        st.write(
+            f"Recall@{rec_report.get('k', 10)}: candidate **{cand.get('recall', float('nan')):.3f}** "
+            f"vs popularity {base.get('recall', float('nan')):.3f} · "
+            f"beats popularity on NDCG: {rec_report.get('beats_popularity_on_ndcg', 'n/a')}"
+        )
+    if not recs.empty and "customer_id" in recs.columns:
+        options = sorted(recs["customer_id"].unique())
+        cid = st.selectbox("Customer", options)
+        st.dataframe(recs[recs["customer_id"] == cid])
 
-    st.header("5. Evaluation gate")
-    comp = evaluation["model_comparison"]
-    st.write(f"Candidate AUC {comp['mean_candidate']:.3f} vs baseline "
-             f"{comp['mean_baseline']:.3f} "
-             f"(p = {comp['p_value']:.4f}, "
-             f"significant = {comp['significant']})")
-    lo, hi = evaluation["auc_ci"]
-    st.write(f"95% bootstrap CI for candidate AUC: [{lo:.3f}, {hi:.3f}]")
-    st.caption("See docs/business_recommendations.md for the action plan.")
+    st.header("5. Evidence")
+    st.caption(evaluation.get("revenue_definition", ""))
+    st.caption(
+        "Every headline links to docs/claims.json; simulation-backed figures are "
+        "never presented as business evidence. See docs/business_recommendations.md."
+    )
 
 
 if __name__ == "__main__":

@@ -1,27 +1,26 @@
 import numpy as np
-from cip.evaluation.stats import cross_val_scores, compare_models, bootstrap_ci
+
+from cip.evaluation.stats import (
+    binary_metrics,
+    customer_bootstrap_interval,
+    paired_customer_bootstrap,
+)
 
 
-def test_cross_val_scores_length():
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.datasets import make_classification
-    X, y = make_classification(n_samples=200, random_state=0)
-    scores = cross_val_scores(LogisticRegression(max_iter=500), X, y, cv=4)
-    assert len(scores) == 4
-    assert (scores >= 0).all() and (scores <= 1).all()
+def test_final_holdout_metrics_include_discrimination_and_calibration():
+    y = np.array([0, 0, 0, 1, 1, 1] * 20)
+    p = np.tile([0.1, 0.2, 0.4, 0.6, 0.8, 0.9], 20)
+    metrics = binary_metrics(y, p)
+    assert {"roc_auc", "pr_auc", "brier_score", "log_loss", "ece_10"} <= metrics.keys()
 
 
-def test_compare_models_detects_difference():
-    baseline = np.array([0.50, 0.51, 0.49, 0.50, 0.52])
-    candidate = np.array([0.70, 0.72, 0.68, 0.71, 0.69])
-    result = compare_models(baseline, candidate, alpha=0.05)
-    assert result["mean_diff"] > 0
-    assert result["significant"] is True
-    assert "p_value" in result
-
-
-def test_bootstrap_ci_brackets_mean():
-    data = np.array([0.70, 0.72, 0.68, 0.71, 0.69])
-    lo, hi = bootstrap_ci(data, n_boot=1000, ci=0.95, seed=42)
-    assert lo <= data.mean() <= hi
-    assert lo <= hi
+def test_bootstrap_resamples_customers_and_brackets_effect():
+    y = np.array([0, 1] * 80)
+    candidate = np.where(y, 0.8, 0.2)
+    baseline = np.repeat(0.5, len(y))
+    interval = customer_bootstrap_interval(y, candidate, n_boot=100, seed=1)
+    effect = paired_customer_bootstrap(y, candidate, baseline, n_boot=100, seed=1)
+    assert interval["sampling_unit"] == "customer"
+    assert interval["lower"] <= interval["estimate"] <= interval["upper"]
+    assert effect["lower"] > 0
+    assert "t_stat" not in effect and "p_value" not in effect

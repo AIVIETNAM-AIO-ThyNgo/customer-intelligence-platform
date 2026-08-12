@@ -1,10 +1,15 @@
-import importlib.util
+import ast
 from pathlib import Path
 
 
-def test_dashboard_has_main():
+def test_dashboard_never_fits_models_or_loads_raw_transactions():
     path = Path(__file__).resolve().parents[1] / "app" / "dashboard.py"
-    spec = importlib.util.spec_from_file_location("dashboard", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert hasattr(module, "main")
+    tree = ast.parse(path.read_text())
+    imported = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    assert "cip.data.loader" not in imported
+    assert "cip.action.recommender" not in imported
+
+
+def test_dashboard_has_main():
+    source = (Path(__file__).resolve().parents[1] / "app" / "dashboard.py").read_text()
+    assert "def main" in source
