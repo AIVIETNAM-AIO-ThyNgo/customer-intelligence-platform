@@ -76,4 +76,5 @@ ignore_missing_imports = true
 # whose CA is in the system keychain but not in uv's bundled webpki roots
 # (otherwise `uv sync` / `uv python install` fail with `invalid peer certificate:
 # UnknownIssuer`). Harmless in CI, where the system store holds the public roots.
-native-tls = true
+# Renamed from the deprecated `native-tls` setting.
+system-certs = true

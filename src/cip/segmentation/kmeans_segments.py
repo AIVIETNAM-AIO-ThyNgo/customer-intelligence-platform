@@ -85,11 +85,10 @@ def evaluate_k(
         raise ValueError("No valid k values for the supplied matrix")
     scores = pd.DataFrame(rows).sort_values("k").reset_index(drop=True)
     scores["gap_one_se_selected"] = False
+    gaps = scores["gap"].astype(float).to_numpy()
+    gap_ses = scores["gap_se"].astype(float).to_numpy()
     for index in range(len(scores) - 1):
-        if (
-            scores.loc[index, "gap"]
-            >= scores.loc[index + 1, "gap"] - scores.loc[index + 1, "gap_se"]
-        ):
+        if gaps[index] >= gaps[index + 1] - gap_ses[index + 1]:
             scores.loc[index, "gap_one_se_selected"] = True
             break
     if not scores["gap_one_se_selected"].any():
@@ -111,7 +110,7 @@ def recommend_k(
     gap_choice = eligible[eligible["gap_one_se_selected"]]
     if not gap_choice.empty:
         return int(gap_choice.sort_values(["k"]).iloc[0]["k"])
-    return int(eligible.loc[eligible["silhouette"].idxmax(), "k"])
+    return int(eligible["k"].to_numpy()[int(eligible["silhouette"].to_numpy().argmax())])
 
 
 def fit_segments(X: np.ndarray, k: int, seed: int = 42):

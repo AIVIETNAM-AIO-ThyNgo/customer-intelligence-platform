@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -81,7 +82,7 @@ def choose_temporal_snapshots(
 
 def make_churn_dataset(
     transactions: pd.DataFrame,
-    cutoff: object,
+    cutoff: str | pd.Timestamp | datetime,
     horizon_days: int = 90,
     minimum_history_days: int = 30,
 ) -> tuple[pd.DataFrame, pd.Series]:

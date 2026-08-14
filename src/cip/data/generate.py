@@ -75,7 +75,7 @@ def generate_transactions(n_customers: int = 2_000, seed: int = 42) -> pd.DataFr
             purchased_lines: list[tuple] = []
             for product in selected.itertuples(index=False):
                 quantity = int(np.clip(rng.poisson(2.2) + 1, 1, 12))
-                price = round(float(product.base_price * rng.lognormal(0, 0.05)), 2)
+                price = round(float(str(product.base_price)) * float(rng.lognormal(0, 0.05)), 2)
                 line = (
                     invoice,
                     product.stock_code,

@@ -1,37 +1,30 @@
-"""Offline verification of the dependency-available modules (no duckdb/pyarrow/
-streamlit/pytest needed). Mirrors the pytest assertions for the ML/stats core
-and computes RFM features in pandas (standing in for the DuckDB SQL layer).
+"""Offline verification of the pure-pandas core (no duckdb/streamlit/pytest needed).
+
+Mirrors the pytest assertions for the data contract, segmentation, scoring, action
+and evaluation modules, and computes RFM features in pandas (standing in for the
+DuckDB SQL layer). Run with: PYTHONPATH=src python scripts/verify_core.py
 """
 # ruff: noqa: E402  -- legacy script inserts src/ on sys.path before importing cip
 
 import sys
 
 import numpy as np
-import pandas as pd
 
 sys.path.insert(0, "src")
 
+from cip.data.contracts import clean_transactions
 from cip.data.generate import generate_transactions
-
-
-# --- inline clean (loader.clean_transactions logic, without importing duckdb) ---
-def clean(df):
-    df = df.copy()
-    df = df[(df["quantity"] > 0) & (df["price"] > 0)]
-    df["customer_id"] = df["customer_id"].astype(int)
-    df["invoice_date"] = pd.to_datetime(df["invoice_date"])
-    df["line_revenue"] = df["quantity"] * df["price"]
-    return df.reset_index(drop=True)
 
 
 # --- pandas RFM features (stand-in for sql/customer_features.sql) ---
 def pandas_features(tx):
+    purchases = tx[~tx["is_return"]]
     orders = (
-        tx.groupby(["customer_id", "invoice"])
-        .agg(order_date=("invoice_date", "min"), order_revenue=("line_revenue", "sum"))
+        purchases.groupby(["customer_id", "invoice"])
+        .agg(order_date=("invoice_date", "min"), order_revenue=("net_revenue", "sum"))
         .reset_index()
     )
-    snap = tx["invoice_date"].max()
+    snap = purchases["invoice_date"].max()
     f = (
         orders.groupby("customer_id")
         .agg(
@@ -60,17 +53,23 @@ def check(name, cond):
     print(f"  ok  {name}")
 
 
-tx = clean(generate_transactions(n_customers=300, seed=1))
+tx, audit = clean_transactions(generate_transactions(n_customers=300, seed=1))
 print(
     f"[data] {len(tx)} clean transaction lines, "
     f"{tx['customer_id'].nunique()} customers, "
     f"{tx['invoice_date'].min().date()}..{tx['invoice_date'].max().date()}"
 )
 check(
-    "data: line_revenue = qty*price",
-    bool((tx["line_revenue"] == tx["quantity"] * tx["price"]).all()),
+    "data: net_revenue = qty*price",
+    bool(np.allclose(tx["net_revenue"], tx["quantity"] * tx["price"])),
 )
-check("data: positive quantity/price", bool((tx["quantity"] > 0).all() and (tx["price"] > 0).all()))
+check("data: positive prices", bool((tx["price"] > 0).all()))
+check("data: no zero-quantity lines", bool((tx["quantity"] != 0).all()))
+check(
+    "data: returns flagged as negative-quantity",
+    bool((tx.loc[tx["is_return"], "quantity"] < 0).all()),
+)
+check("data: audit accounts for every input row", audit.output_rows <= audit.input_rows)
 
 feats = pandas_features(tx)
 check("features: recency >= 0", bool((feats["recency_days"] >= 0).all()))
@@ -105,6 +104,7 @@ print(scores.to_string(index=False))
 # --- scoring ---
 from cip.scoring.churn_model import (
     CHURN_FEATURES,
+    choose_temporal_snapshots,
     choose_threshold,
     decide,
     make_churn_dataset,
@@ -113,14 +113,15 @@ from cip.scoring.churn_model import (
     train_churn_model,
 )
 
-cutoff = tx["invoice_date"].max() - pd.Timedelta(days=120)
+snapshots = choose_temporal_snapshots(tx, horizon_days=90)
+cutoff = snapshots.test
 Xc, yc = make_churn_dataset(tx, cutoff=cutoff, horizon_days=90)
 check("score: feature columns", list(Xc.columns) == CHURN_FEATURES)
 check("score: binary label, both classes", set(yc.unique()) == {0, 1})
 model = train_churn_model(Xc, yc)
 proba = predict_churn_proba(model, Xc)
 check("score: proba in [0,1]", bool((proba >= 0).all() and (proba <= 1).all()))
-sweep = threshold_sweep(yc.values, proba, cost_fp=1.0, cost_fn=5.0)
+sweep = threshold_sweep(yc.to_numpy(), proba, cost_fp=1.0, cost_fn=5.0)
 t = choose_threshold(sweep)
 check("score: threshold in (0,1)", 0.0 < t < 1.0)
 d = decide(proba, t)
@@ -137,49 +138,53 @@ data = build_user_item(tx)
 check("action: matrix shape", data.matrix.shape == (len(data.customer_ids), len(data.stock_codes)))
 m = fit_item_neighbors(data, metric="cosine", n_neighbors=10)
 cid = data.customer_ids[0]
-recs = recommend(data, m, cid, n=5)
+rec_objects = recommend(data, m, cid, n=5, mode="discovery")
+recs = [item.stock_code for item in rec_objects]
 u = data.customer_ids.index(cid)
 owned = {data.stock_codes[i] for i in range(len(data.stock_codes)) if data.matrix[u, i] > 0}
 check(
-    "action: <=5 recs, none owned, all valid",
+    "action: <=5 recs, none owned (discovery), all valid",
     len(recs) <= 5
     and all(r not in owned for r in recs)
     and all(r in data.stock_codes for r in recs),
 )
-print(f"[action] customer {cid} recommendations (cosine KNN): {recs}")
+check("action: every rec carries an explanation", all(item.explanation for item in rec_objects))
+check("action: no duplicate recommendations", len(set(recs)) == len(recs))
+print(f"[action] customer {cid} discovery recommendations (cosine item-item): {recs}")
 
 # --- evaluation ---
+# Uses the current cip.evaluation.stats API: customer-level bootstrap intervals and
+# paired customer bootstrap against a stratified-dummy baseline on a temporal holdout.
 from sklearn.dummy import DummyClassifier
 
-from cip.evaluation.stats import bootstrap_ci, compare_models, cross_val_scores
-from cip.scoring.churn_model import build_pipeline
-
-cand = cross_val_scores(build_pipeline(), Xc, yc, cv=5, scoring="roc_auc", seed=42)
-base = cross_val_scores(
-    DummyClassifier(strategy="stratified", random_state=42),
-    Xc,
-    yc,
-    cv=5,
-    scoring="roc_auc",
-    seed=42,
+from cip.evaluation.stats import (
+    binary_metrics,
+    customer_bootstrap_interval,
+    paired_customer_bootstrap,
 )
-check("eval: 5 cv folds", len(cand) == 5)
-comp = compare_models(base, cand)
+
+baseline_model = DummyClassifier(strategy="stratified", random_state=42).fit(Xc, yc)
+baseline_proba = baseline_model.predict_proba(Xc)[:, 1]
+
+metrics = binary_metrics(yc.to_numpy(), proba)
+check("eval: metric keys", {"roc_auc", "pr_auc", "brier_score", "ece_10"}.issubset(metrics))
+check("eval: roc_auc in [0,1]", 0.0 <= float(metrics["roc_auc"]) <= 1.0)  # type: ignore[arg-type]
+
+interval = customer_bootstrap_interval(yc.to_numpy(), proba, n_boot=300, seed=42)
 check(
-    "eval: comparison keys",
-    {"mean_baseline", "mean_candidate", "p_value", "significant"}.issubset(comp),
+    "eval: CI ordered + brackets estimate",
+    float(interval["lower"]) <= float(interval["estimate"]) <= float(interval["upper"]),
 )
-lo, hi = bootstrap_ci(cand, n_boot=2000, ci=0.95, seed=42)
-check("eval: CI ordered + brackets mean", lo <= cand.mean() <= hi)
-print(
-    f"[evaluation] candidate AUC={comp['mean_candidate']:.3f} vs baseline={comp['mean_baseline']:.3f} "
-    f"| p={comp['p_value']:.4g} significant={comp['significant']} | 95% CI=[{lo:.3f},{hi:.3f}]"
-)
+check("eval: customer sampling unit", interval["sampling_unit"] == "customer")
 
-# also validate compare_models detects a clear difference (unit-style)
-r = compare_models(
-    np.array([0.50, 0.51, 0.49, 0.50, 0.52]), np.array([0.70, 0.72, 0.68, 0.71, 0.69])
+effect = paired_customer_bootstrap(yc.to_numpy(), proba, baseline_proba, n_boot=300, seed=42)
+check("eval: paired effect keys", {"effect", "lower", "upper"}.issubset(effect))
+check("eval: candidate beats stratified dummy", float(effect["effect"]) > 0)
+print(
+    f"[evaluation] candidate AUC={float(interval['estimate']):.3f} "
+    f"95% CI=[{float(interval['lower']):.3f},{float(interval['upper']):.3f}] "
+    f"| paired lift vs dummy={float(effect['effect']):.3f} "
+    f"[{float(effect['lower']):.3f},{float(effect['upper']):.3f}]"
 )
-check("eval: detects significant lift", r["significant"] is True and r["mean_diff"] > 0)
 
 print(f"\nCORE VERIFICATION: {passed} checks passed.")

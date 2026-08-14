@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from typing import cast
 
 import pandas as pd
 
@@ -86,11 +87,10 @@ def clean_transactions(frame: pd.DataFrame) -> tuple[pd.DataFrame, CleaningAudit
     data["gross_revenue"] = data["quantity"].clip(lower=0) * data["price"]
     data["net_revenue"] = data["quantity"] * data["price"]
     data["line_revenue"] = data["net_revenue"]  # compatibility alias, explicitly net
-    data = (
-        data.loc[:, TRANSACTION_COLUMNS]
-        .sort_values(["invoice_date", "invoice", "stock_code"], kind="stable")
-        .reset_index(drop=True)
-    )
+    projected = cast(pd.DataFrame, data.loc[:, TRANSACTION_COLUMNS])
+    data = projected.sort_values(
+        ["invoice_date", "invoice", "stock_code"], kind="stable"
+    ).reset_index(drop=True)
     audit = CleaningAudit(
         input_rows=input_rows,
         output_rows=len(data),

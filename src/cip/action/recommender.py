@@ -68,11 +68,11 @@ def temporal_last_basket_split(
     test = purchases[mask]
     train = purchases[~mask].copy()
     baskets = {
-        int(customer_id): set(group["stock_code"].astype(str))
+        int(customer_id): set(group["stock_code"].astype(str))  # type: ignore[arg-type]
         for customer_id, group in test.groupby("customer_id")
     }
     cutoffs = {
-        int(row.customer_id): pd.Timestamp(row.invoice_date)
+        int(row.customer_id): pd.Timestamp(row.invoice_date)  # type: ignore[arg-type]
         for row in last_invoice.itertuples(index=False)
     }
     eligible = [
@@ -92,12 +92,16 @@ def build_user_item(transactions: pd.DataFrame) -> UserItemData:
         aggfunc="sum",
         fill_value=0,
     )
-    descriptions = (
-        purchases.drop_duplicates("stock_code")
-        .set_index("stock_code")["description"]
-        .astype(str)
-        .to_dict()
-    )
+    descriptions = {
+        str(code): str(description)
+        for code, description in (
+            purchases.drop_duplicates("stock_code")
+            .set_index("stock_code")["description"]
+            .astype(str)
+            .to_dict()
+            .items()
+        )
+    }
     popularity = (pivot.values > 0).sum(axis=0).astype(float)
     return UserItemData(
         matrix=pivot.values.astype(float),
@@ -222,7 +226,7 @@ def evaluate_recommender(
     data = build_user_item(split.train)
     similarity = fit_item_similarity(data)
     rows = []
-    recommendation_rows = []
+    recommendation_rows: list[dict] = []
     candidate_items: set[str] = set()
     latencies = []
     for customer_id in split.eligible_customers:
@@ -291,7 +295,7 @@ def evaluate_recommender(
             "median": float(np.median(latencies)),
             "p95": float(np.quantile(latencies, 0.95)),
         },
-        "beats_popularity_on_ndcg": bool(effects["ndcg"]["lower"] > 0),
+        "beats_popularity_on_ndcg": bool(float(effects["ndcg"]["lower"]) > 0),
         "cold_start_policy": "popularity fallback",
     }
     return report, user_metrics, recommendation_rows
